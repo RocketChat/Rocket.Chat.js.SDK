@@ -5,6 +5,8 @@ import { createSilentLogger } from '../../../test/createSilentLogger'
 import { createSocket, PING_INTERVAL_OUTSIDE_TEST_WINDOW, REOPEN_DELAY } from '../../../test/createSocket'
 import {
   CLOSED,
+  CLOSING,
+  CONNECTING,
   FakeWebSocket,
   OPEN,
   driveToHandshake,
@@ -184,8 +186,42 @@ describe('Socket.send', () => {
   })
 
   describe('sending while the connection is not open', () => {
+    it.each([CLOSING, CLOSED])('abandons a call immediately on transport state %i', async state => {
+      transport.readyState = state
+      const before = transport.sent.length
+      const timers = jest.getTimerCount()
+      const rejected = jest.fn()
+      void socket.call('getUsersOfRoom').catch(rejected)
+      await jest.advanceTimersByTimeAsync(0)
+
+      expect(rejected).toHaveBeenCalledWith(expect.objectContaining({
+        message: '[ddp] connection closed before the response arrived'
+      }))
+      expect(transport.sent).toHaveLength(before)
+      expect(jest.getTimerCount()).toBe(timers)
+    })
+
+    it.each(['error', 'close'])('releases a waiting call when the attempt ends with %s', async outcome => {
+      const pending = createSocket()
+      const timers = jest.getTimerCount()
+      const opening = expect(pending.open()).rejects.toThrow('transport failed')
+      const attempting = fakeSockets[1]
+      const rejected = jest.fn()
+      void pending.call('getUsersOfRoom').catch(rejected)
+      if (outcome === 'error') attempting.onerror?.({})
+      else attempting.close(1006)
+      await opening
+      await jest.advanceTimersByTimeAsync(0)
+
+      expect(rejected).toHaveBeenCalledWith(expect.objectContaining({
+        message: '[ddp] connection closed before the response arrived'
+      }))
+      expect(attempting.sent).toHaveLength(0)
+      expect(jest.getTimerCount()).toBe(timers)
+    })
+
     it('rejects on the deadline without writing the message, rather than waiting on open forever', async () => {
-      transport.readyState = CLOSED
+      transport.readyState = CONNECTING
 
       const rejected = expect(socket.send({ msg: 'method', method: 'login', params: [] }))
         .rejects.toThrow('[ddp] timed out waiting for the connection to open')
@@ -386,12 +422,13 @@ describe('Socket.send with several listeners on one event', () => {
     })
 
     it('rejects a send whose connection went away as its wait on open ended', async () => {
-      transport.readyState = CLOSED
+      transport.readyState = CONNECTING
 
       const sending = socket.send({ msg: 'method', method: 'getUsersOfRoom', params: [] })
       const rejection = expect(sending).rejects.toThrow(CLOSED_MESSAGE)
 
       socket.emit('open')
+      transport.readyState = CLOSED
       await jest.advanceTimersByTimeAsync(0)
 
       await rejection
@@ -451,7 +488,7 @@ describe('Socket.send with several listeners on one event', () => {
   })
 
   it('rejects a send waiting on open when a forced reopen replaced the connection, and writes nothing on the replacement', async () => {
-    transport.readyState = CLOSED
+    transport.readyState = CONNECTING
     const sending = socket.send({ msg: 'method', method: 'getUsersOfRoom', params: [] })
     await jest.advanceTimersByTimeAsync(0)
 
@@ -469,7 +506,7 @@ describe('Socket.send with several listeners on one event', () => {
   })
 
   it('waits for open up to twice the reopen delay, and no longer', async () => {
-    transport.readyState = CLOSED
+    transport.readyState = CONNECTING
 
     const sending = socket.send({ msg: 'method', method: 'getUsersOfRoom', params: [] })
     const settled = jest.fn()

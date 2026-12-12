@@ -22,6 +22,7 @@ export type { Transport }
 /** The code the SDK closes a Transport with when it asked for the close. */
 export const intentionalCloseCode = 4000
 export const transportOpenState = 1
+export const transportClosingState = 2
 export const transportClosedState = 3
 
 export const closeTransportIntentionally = (transport: Transport, logger: ILogger): boolean => {
@@ -59,6 +60,7 @@ interface ConnectionOptions {
   awaitTransportClose: (transport: Transport) => Promise<void>
   abandonWrittenWaits: (message: AbandonedWaitMessage) => void
   refuseEveryWait: () => void
+  refuseOpenWaits: () => void
   forgetConnection: () => void
   emit: (event: string, ...args: any[]) => void
 }
@@ -164,6 +166,7 @@ export class Connection {
     const failed = this.attempt
     if (failed !== attempt) return
 
+    this.options.refuseOpenWaits()
     this.abandonAttempt(failed, abandonedWaitMessages.responseReopened)
     if (failed.recovery) this.reopen()
     this.reject(failed, asError(error))
@@ -172,6 +175,7 @@ export class Connection {
   transportLost = (transport: Transport, event: any, unexpected: boolean) => {
     if (transport !== this.transport || this.closeAnnouncedFor === transport) return
     this.closeAnnouncedFor = transport
+    this.options.refuseOpenWaits()
 
     const lost = this.attempt
     if (lost) this.abandonAttempt(lost, abandonedWaitMessages.responseClosed)

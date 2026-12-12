@@ -213,9 +213,11 @@ an Error the SDK writes.
   no Reopen can meet the Deadline.
 - Every send has a Deadline on its DDP response, defaulting to `config.timeout`,
   starting after the write. The only other public surface is an optional
-  per-send bound. A send issued while the Socket is not Transport open first
-  waits out the wait on `open`, up to `config.reopen * 2`, and only then its own
-  bound. The handshake is the one send this does not describe, because the
+  per-send bound. A send on a connecting Transport waits for `open` for up to
+  `config.reopen * 2` before its own response bound starts. A closing or closed
+  Transport rejects the send immediately with an Abandoned wait. If the attempt
+  fails or the Transport closes while a send waits for `open`, that wait ends
+  with the same rejection and writes nothing. The handshake is different because the
   attempt's absolute Deadline covers it from before the Transport existed.
 - `ping` names its own bound and names `config.ping`. If that Deadline wins,
   `ping` reopens, so a pong that does not arrive causes the recovery it always
