@@ -32,6 +32,7 @@ export interface ILogger {
  * @param integration Name added to message `bot` attribute to identify SDK use
  */
 export interface ISocketOptions {
+  customHeaders?: Record<string, string>
   host?: string
   useSsl?: boolean
   timeout?: number

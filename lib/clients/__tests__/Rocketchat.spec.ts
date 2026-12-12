@@ -4,6 +4,8 @@ import { logger as moduleLogger } from '../../log'
 import { createSilentLogger } from '../../../test/createSilentLogger'
 import { FakeClient } from '../../../test/fakeClient'
 import { loginResponse } from '../../../test/loginResponse'
+import { driveToHandshake, fakeSockets, useFakeClockAndSocketRegistry } from '../../../test/fakeTransport'
+import * as settings from '../../settings'
 
 jest.mock('universal-websocket-client', () => require('../../../test/fakeTransport').fakeTransportModule)
 
@@ -34,6 +36,45 @@ describe('client.driver', () => {
 
   it('is not exposed on the client under a socket field', () => {
     expect('socket' in createClient()).toBe(false)
+  })
+})
+
+describe('client WebSocket headers', () => {
+  useFakeClockAndSocketRegistry()
+
+  it('keeps client overrides separate across connections and reopens', async () => {
+    jest.replaceProperty(settings, 'customHeaders', { 'X-Default': 'shared' })
+    const logger = createSilentLogger()
+    const info = jest.spyOn(logger, 'info')
+    const first = new RocketChatClient({ logger, customHeaders: { 'X-Client': 'alpha' } })
+    const second = new RocketChatClient({ logger, customHeaders: { 'X-Client': 'beta' } })
+    const opening = Promise.all([first.connect(), second.connect()])
+    await driveToHandshake(fakeSockets[0])
+    await driveToHandshake(fakeSockets[1])
+    await opening
+
+    const reopening = first.driver.reopenNow()
+    await driveToHandshake(fakeSockets[2])
+    await reopening
+
+    expect(fakeSockets.map(socket => socket.options?.headers)).toEqual([
+      { 'X-Client': 'alpha' },
+      { 'X-Client': 'beta' },
+      { 'X-Client': 'alpha' }
+    ])
+    expect(settings.customHeaders).toEqual({ 'X-Default': 'shared' })
+    expect(JSON.stringify(info.mock.calls)).not.toContain('X-Client')
+  })
+
+  it('uses current defaults for an omitted override and respects an empty override', async () => {
+    const fallback = createClient()
+    const empty = new RocketChatClient({ logger: createSilentLogger(), customHeaders: {} })
+    jest.replaceProperty(settings, 'customHeaders', { 'X-Default': 'late' })
+    const opening = Promise.all([fallback.connect(), empty.connect()])
+    await driveToHandshake(fakeSockets[0])
+    await driveToHandshake(fakeSockets[1])
+    await opening
+    expect(fakeSockets.map(socket => socket.options?.headers)).toEqual([{ 'X-Default': 'late' }, {}])
   })
 })
 
