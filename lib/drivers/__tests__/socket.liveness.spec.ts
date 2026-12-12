@@ -2,6 +2,7 @@ import { Socket } from '../socket'
 import { createSocket } from '../../../test/createSocket'
 import {
   CLOSED,
+  CONNECTING,
   driveToHandshake,
   FakeWebSocket,
   fakeSockets,
@@ -226,8 +227,8 @@ describe('Socket liveness', () => {
       await impatient.close()
     })
 
-    it('starts the pong wait only once the ping is written, not when it fires on a dropped socket', async () => {
-      transport.readyState = CLOSED
+    it('starts the pong wait when the connecting transport opens and the ping is written', async () => {
+      transport.readyState = CONNECTING
 
       await jest.advanceTimersToNextTimerAsync()
 

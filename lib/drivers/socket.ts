@@ -41,6 +41,7 @@ import {
   intentionalCloseCode,
   Transport,
   transportClosedState,
+  transportClosingState,
   transportOpenState
 } from './connection'
 import { DDPSubscriptions } from './ddpSubscriptions'
@@ -151,6 +152,7 @@ export class Socket extends SDKEventEmitter {
       awaitTransportClose: (transport) => this.letTransportClose(transport),
       abandonWrittenWaits: (message) => this.requests.abandonAll(message),
       refuseEveryWait: () => this.refuseEveryWait(),
+      refuseOpenWaits: () => this.refuseOpenWaits(),
       forgetConnection: () => this.forgetConnection(),
       emit: (event, ...args) => this.emit(event, ...args)
     })
@@ -245,11 +247,14 @@ export class Socket extends SDKEventEmitter {
     if (data.id) this.emit(data.id, data)
   }
 
-  /** End every wait a Close ends: those for an open, and those for a response. */
-  private refuseEveryWait = () => {
+  private refuseOpenWaits = () => {
     const refused = [...this.waitsForOpen]
     this.waitsForOpen.clear()
     refused.forEach((reject) => reject(AbandonedWait.responseClosed()))
+  }
+
+  private refuseEveryWait = () => {
+    this.refuseOpenWaits()
     this.requests.abandonAll(abandonedWaitMessages.responseClosed)
   }
 
@@ -386,6 +391,9 @@ export class Socket extends SDKEventEmitter {
     // the old connection's.
     const connection = this.connection
     if (!this.transportOpen) {
+      if (connection.readyState === transportClosingState || connection.readyState === transportClosedState) {
+        throw AbandonedWait.responseClosed()
+      }
       await this.waitForOpen()
       if (this.connection !== connection) throw AbandonedWait.connectionReplacedBeforeWrite()
       if (this.connectionWork.closing) throw AbandonedWait.responseClosed()
