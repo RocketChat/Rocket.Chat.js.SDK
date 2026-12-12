@@ -55,7 +55,7 @@ export class Driver extends SDKEventEmitter implements IDriver {
     if (this.connected) {
       return this
     }
-    this.logger.info('[driver] Connecting', this.config)
+    this.logger.info('[driver] Connecting', { host: this.config.host })
     try {
       await this.socket.open()
     } catch (err) {

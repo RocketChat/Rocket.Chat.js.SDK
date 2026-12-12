@@ -116,6 +116,7 @@ export class Socket extends SDKEventEmitter {
     this.logger = options.logger || Logger
     const timeout = options.timeout || 10000
     this.config = {
+      customHeaders: options.customHeaders,
       host: options.host || 'http://localhost:3000',
       useSsl: options.useSsl || false,
       reopen: options.reopen || 10000,
@@ -169,7 +170,7 @@ export class Socket extends SDKEventEmitter {
   private constructTransport = (attempt: ConnectionAttempt): Transport => {
     let transport: Transport
     try {
-      transport = new WebSocket(this.host, null, { headers: settings.customHeaders })
+      transport = new WebSocket(this.host, null, { headers: this.config.customHeaders ?? settings.customHeaders })
     } catch (err) {
       this.logger.error(err)
       throw err

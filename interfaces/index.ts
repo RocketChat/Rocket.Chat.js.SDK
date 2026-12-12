@@ -32,6 +32,7 @@ export interface ILogger {
  * @param integration Name added to message `bot` attribute to identify SDK use
  */
 export interface ISocketOptions {
+  customHeaders?: Record<string, string>
   host?: string
   useSsl?: boolean
   timeout?: number
@@ -46,7 +47,7 @@ export interface ISocketOptions {
  * deadline read from it is a number. `integration` is left out because the
  * socket never reads it.
  */
-export type ISocketConfig = Required<Pick<ISocketOptions, 'host' | 'useSsl' | 'timeout' | 'reopen' | 'ping' | 'reopenAfterFailedOpen'>>
+export type ISocketConfig = Required<Pick<ISocketOptions, 'host' | 'useSsl' | 'timeout' | 'reopen' | 'ping' | 'reopenAfterFailedOpen'>> & Pick<ISocketOptions, 'customHeaders'>
 
 /** Function interface for DDP message handler callback */
 export interface ISocketMessageCallback {
