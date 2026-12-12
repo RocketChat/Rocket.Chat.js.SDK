@@ -44,14 +44,13 @@ import {
   transportOpenState
 } from './connection'
 import { DDPSubscriptions } from './ddpSubscriptions'
+import { resolveSocketConfig } from './socketConfig'
 import { sha256 } from 'js-sha256'
 
 function hostToWS (host: string, ssl = false) {
   host = host.replace(/^(https?:\/\/)?/, '')
   return `ws${ssl ? 's' : ''}://${host}`
 }
-
-const socketDeadlineMs = 2000;
 
 interface Latch<T> {
   settle: (value: T) => void
@@ -91,6 +90,7 @@ export class Socket extends SDKEventEmitter {
   host: string
   lastPing = Date.now()
   config: ISocketConfig
+  private readonly deadlines: ReturnType<typeof resolveSocketConfig>['deadlines']
   pingTimeout?: NodeJS.Timer | number
   session?: string
   logger: ILogger
@@ -113,16 +113,11 @@ export class Socket extends SDKEventEmitter {
     public resume: ILoginResult | null = null
   ) {
     super()
-    this.logger = options.logger || Logger
-    const timeout = options.timeout || 10000
-    this.config = {
-      host: options.host || 'http://localhost:3000',
-      useSsl: options.useSsl || false,
-      reopen: options.reopen || 10000,
-      ping: options.ping || timeout,
-      timeout,
-      reopenAfterFailedOpen: options.reopenAfterFailedOpen === true
-    }
+    const { logger, ...socketOptions } = options
+    this.logger = logger || Logger
+    const resolved = resolveSocketConfig(socketOptions)
+    this.config = resolved.config
+    this.deadlines = resolved.deadlines
     this.requests = new DDPRequests({
       emitter: this,
       getLogger: () => this.logger,
@@ -139,12 +134,12 @@ export class Socket extends SDKEventEmitter {
       getCloseGeneration: () => this.connectionWork.closesTaken,
       getTransport: () => this.connection,
       isOffline: () => this.connectionWork.offline,
-      deadlineMs: this.config.timeout
+      deadlineMs: this.deadlines.streams
     })
     this.connectionWork = new Connection({
       getLogger: () => this.logger,
       reopenDelayMs: this.config.reopen,
-      deadlineMs: this.config.timeout,
+      deadlineMs: this.deadlines.attempt,
       reopenAfterFailedOpen: this.config.reopenAfterFailedOpen,
       hasUsableTransport: () => this.connected,
       constructTransport: (attempt) => this.constructTransport(attempt),
@@ -287,7 +282,7 @@ export class Socket extends SDKEventEmitter {
     }
 
     return latchedByDeadline<void>(
-      socketDeadlineMs,
+      this.deadlines.close,
       (latch) => answerCloseOurselves(latch, 'the transport did not answer the close'),
       (latch) => {
         onTransportClose = (e: any) => {
@@ -315,7 +310,7 @@ export class Socket extends SDKEventEmitter {
    * Bounded liveness check for a socket in the gray zone. Returns true only if
    * the socket is open and the server answers the ping within the deadline.
    */
-  probe = (deadlineMs = socketDeadlineMs): Promise<boolean> => {
+  probe = (deadlineMs = this.deadlines.probe): Promise<boolean> => {
     const transport = this.connection
     if (!this.transportOpen || !transport || this.connectionWork.closing) {
       return Promise.resolve(false)
@@ -348,7 +343,7 @@ export class Socket extends SDKEventEmitter {
    * *schedules* the retry at that interval, so a deadline of exactly `reopen`
    * expires as the reconnect begins, before the attempt it waits on can open.
    */
-  private waitForOpen = (deadlineMs = this.config.reopen * 2): Promise<void> =>
+  private waitForOpen = (deadlineMs = this.deadlines.open): Promise<void> =>
     latchedByDeadline<void>(
       deadlineMs,
       (latch) => latch.refuse(new Error('[ddp] timed out waiting for the connection to open')),
@@ -376,7 +371,7 @@ export class Socket extends SDKEventEmitter {
    * @param obj        Object to be sent
    * @param deadlineMs How long to wait for the DDP response before rejecting
    */
-  send = async (obj: any, deadlineMs = this.config.timeout): Promise<any> => {
+  send = async (obj: any, deadlineMs = this.deadlines.response): Promise<any> => {
     // Outside the promise executor: a `throw` from an async executor is dropped
     // on the floor as an unhandled rejection instead of rejecting the send.
     if (!this.connection) throw new Error('[ddp] sending without open connection')
@@ -409,7 +404,7 @@ export class Socket extends SDKEventEmitter {
   ping = async () => {
     if (this.pingTimeout) clearTimeout(this.pingTimeout as any)
     this.pingTimeout = setTimeout(() => {
-      this.send({ msg: 'ping' }, this.config.ping)
+      this.send({ msg: 'ping' }, this.deadlines.pong)
         .then(() => this.ping())
         .catch(this.recoverAndKeepPinging)
     }, this.config.ping)
@@ -418,7 +413,7 @@ export class Socket extends SDKEventEmitter {
   /** Check if ping-pong to server is within tolerance of 1 missed ping */
   alive = () => {
     if (!this.lastPing) return false
-    return (Date.now() - this.lastPing <= this.config.ping * 2)
+    return (Date.now() - this.lastPing <= this.deadlines.alive)
   }
 
   /**

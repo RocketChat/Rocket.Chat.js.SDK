@@ -39,7 +39,7 @@ export class Driver extends SDKEventEmitter implements IDriver {
     }
     this.socket = new Socket({ ...options, logger })
     this.socket.on('open', () => this.emit('connected'))
-    this.config = { ...options, timeout: this.socket.config.timeout }
+    this.config = this.socket.config
     this.logger = logger
   }
 
@@ -149,7 +149,7 @@ export class Driver extends SDKEventEmitter implements IDriver {
    * active on the connection, and after a reopen `login` resubscribes every
    * recorded stream on its own.
    */
-  waitForNotifyUserMediaSubs = (timeoutMs = this.socket.config.timeout): Promise<boolean> => {
+  waitForNotifyUserMediaSubs = (timeoutMs?: number): Promise<boolean> => {
     if (!this.userId) {
       return Promise.resolve(false)
     }
