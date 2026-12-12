@@ -24,6 +24,23 @@ const connectDriver = async () => {
 }
 
 describe('new Driver', () => {
+  it('reports the same effective timings as the socket while retaining extra options', () => {
+    const driver = new Driver({ timeout: 250, config: { extra: 'keep' } })
+
+    expect(driver.config).toMatchObject({ timeout: 250, ping: 250, reopen: 10000, extra: 'keep' })
+    expect(driver.pingInterval).toBe(250)
+    expect(driver.config.ping).toBe(driver.pingInterval)
+    expect(driver.config).toBe(driver['socket'].config)
+    expect(driver.config).not.toHaveProperty('logger')
+  })
+
+  it('keeps explicit ping and reopen intervals independent of the response deadline', () => {
+    const driver = new Driver({ timeout: 9000, ping: 350, reopen: 500 })
+
+    expect(driver.config).toMatchObject({ timeout: 9000, ping: 350, reopen: 500 })
+    expect(driver.pingInterval).toBe(350)
+  })
+
   it('strips the protocol from the host it was given', () => {
     const driver = createDriver({ host: 'https://open.rocket.chat' })
 
