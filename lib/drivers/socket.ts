@@ -97,6 +97,7 @@ export class Socket extends SDKEventEmitter {
   private requests: DDPRequests
   private readonly ddpSubscriptions: DDPSubscriptions
   private readonly connectionWork: Connection
+  private readonly customHeaders: ISocketOptions['customHeaders']
   private readonly waitsForOpen = new Set<(error: Error) => void>()
 
   get connection (): Transport | undefined {
@@ -116,7 +117,6 @@ export class Socket extends SDKEventEmitter {
     this.logger = options.logger || Logger
     const timeout = options.timeout || 10000
     this.config = {
-      customHeaders: options.customHeaders,
       host: options.host || 'http://localhost:3000',
       useSsl: options.useSsl || false,
       reopen: options.reopen || 10000,
@@ -156,6 +156,7 @@ export class Socket extends SDKEventEmitter {
       emit: (event, ...args) => this.emit(event, ...args)
     })
 
+    this.customHeaders = options.customHeaders
     this.host = `${hostToWS(this.config.host, this.config.useSsl)}/websocket`
 
     this.on('ping', () => {
@@ -170,7 +171,7 @@ export class Socket extends SDKEventEmitter {
   private constructTransport = (attempt: ConnectionAttempt): Transport => {
     let transport: Transport
     try {
-      transport = new WebSocket(this.host, null, { headers: this.config.customHeaders ?? settings.customHeaders })
+      transport = new WebSocket(this.host, null, { headers: this.customHeaders ?? settings.customHeaders })
     } catch (err) {
       this.logger.error(err)
       throw err
