@@ -361,4 +361,54 @@ describe('Socket liveness', () => {
       expect(pingCount()).toBeGreaterThan(pingsBeforeIdle)
     })
   })
+
+  describe('a silent pipe', () => {
+    it('stays OPEN and accepts sends while dropping server responses, failing probe and liveness', async () => {
+      transport.silent = true
+
+      const probing = socket.probe(2000)
+      expect(transport.readyState).toBe(OPEN)
+      expect(transport.lastSent()).toEqual({ msg: 'ping' })
+
+      transport.receive({ msg: 'pong' })
+      transport.receive({ msg: 'updated' })
+
+      await jest.advanceTimersByTimeAsync(2000)
+      await expect(probing).resolves.toBe(false)
+      expect(transport.readyState).toBe(OPEN)
+
+      await jest.advanceTimersByTimeAsync(PING_INTERVAL * 2 - 2000 + 1)
+      expect(transport.readyState).toBe(OPEN)
+      expect(socket.alive()).toBe(false)
+      expect(socket.connected).toBe(false)
+
+      await socket.close()
+      expect(jest.getTimerCount()).toBe(0)
+    })
+
+    it('detects the silent pipe on the ping chain, reconnects, and recovers on a fresh transport', async () => {
+      transport.silent = true
+
+      await jest.advanceTimersToNextTimerAsync()
+      expect(transport.lastSent()).toEqual({ msg: 'ping' })
+      expect(transport.readyState).toBe(OPEN)
+
+      transport.receive({ msg: 'pong' })
+      await jest.advanceTimersByTimeAsync(PING_INTERVAL + 1)
+
+      expect(socket.alive()).toBe(false)
+      expect(socket.connected).toBe(false)
+      expect(hasScheduledReopen(socket)).toBe(true)
+
+      await jest.advanceTimersByTimeAsync(socket.config.reopen)
+      expect(fakeSockets).toHaveLength(2)
+
+      await driveToHandshake(fakeSockets[1])
+      expect(socket.connected).toBe(true)
+      expect(socket.alive()).toBe(true)
+
+      await socket.close()
+      expect(jest.getTimerCount()).toBe(0)
+    })
+  })
 })

@@ -40,6 +40,8 @@ export class FakeWebSocket {
 
   answersClose: boolean = true
 
+  silent: boolean = false
+
   closeError: Error | null = null
 
   close (code?: number): void {
@@ -60,6 +62,7 @@ export class FakeWebSocket {
   }
 
   receiveRaw (data: string): void {
+    if (this.silent) return
     this.onmessage?.({ data })
   }
 }
