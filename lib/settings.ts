@@ -1,5 +1,5 @@
-export let customHeaders: Record<string, string> = {};
+export let customHeaders = {};
 
-export function setCustomHeaders(headers: Record<string, string>) {
+export function setCustomHeaders(headers: typeof customHeaders) {
   customHeaders = headers;
 }

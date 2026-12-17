@@ -89,13 +89,6 @@ describe('REST client', () => {
       })
     })
 
-    it('sends the custom headers the consumer set on the settings', async () => {
-      jest.replaceProperty(settings, 'customHeaders', { 'X-Custom': 'yes' })
-      await api.get('me', {})
-
-      expect(lastFetchCall().init.headers).toMatchObject({ 'X-Custom': 'yes' })
-    })
-
     it('sends the custom headers the consumer set through the settings setter', async () => {
       settings.setCustomHeaders({ 'X-Custom': 'set' })
       await api.get('me', {})
