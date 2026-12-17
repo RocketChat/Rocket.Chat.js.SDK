@@ -7,4 +7,11 @@ describe('SDK entry point', () => {
 
     expect(sdk.settings.customHeaders).toEqual({ 'X-Test': 'value' })
   })
+
+  it('replaces the custom headers through the settings setter', () => {
+    sdk.settings.setCustomHeaders({ 'X-Test': 'first' })
+    sdk.settings.setCustomHeaders({ 'X-Other': 'second' })
+
+    expect(sdk.settings.customHeaders).toEqual({ 'X-Other': 'second' })
+  })
 })

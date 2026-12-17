@@ -12,7 +12,7 @@ Mobile operating systems suspend the app in the background and may terminate it 
 
 Config spreads into the REST base, `Driver` and `Socket`. Only `Socket` re-picks the keys it knows; `Driver` keeps the whole spread on its public `config`, so an unrecognized option silently reaches the driver — check that when adding one.
 
-`lib/settings.ts` only exports `customHeaders`, a mutable module global read by the socket and REST layers.
+`lib/settings.ts` exports `customHeaders`, a module global read by the socket and REST layers, and `setCustomHeaders`, the only way a consumer changes it: the `settings` namespace is read-only under real ES modules.
 
 ## Tests
 
