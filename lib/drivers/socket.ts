@@ -120,7 +120,8 @@ export class Socket extends SDKEventEmitter {
       useSsl: options.useSsl || false,
       reopen: options.reopen || 10000,
       ping: options.ping || timeout,
-      timeout
+      timeout,
+      reopenAfterFailedOpen: options.reopenAfterFailedOpen === true
     }
     this.requests = new DDPRequests({
       emitter: this,
@@ -136,6 +137,7 @@ export class Socket extends SDKEventEmitter {
       send: (message) => this.send(message),
       onEvent: (name, listener) => this.onEvent(name, listener),
       getCloseGeneration: () => this.connectionWork.closesTaken,
+      getTransport: () => this.connection,
       isOffline: () => this.connectionWork.offline,
       deadlineMs: this.config.timeout
     })
@@ -143,6 +145,7 @@ export class Socket extends SDKEventEmitter {
       getLogger: () => this.logger,
       reopenDelayMs: this.config.reopen,
       deadlineMs: this.config.timeout,
+      reopenAfterFailedOpen: this.config.reopenAfterFailedOpen,
       hasUsableTransport: () => this.connected,
       constructTransport: (attempt) => this.constructTransport(attempt),
       awaitTransportClose: (transport) => this.letTransportClose(transport),
@@ -160,7 +163,7 @@ export class Socket extends SDKEventEmitter {
     })
 
     this.on('result', (data: any) => this.emit(data.id, { id: data.id, result: data.result, error: data.error }))
-    this.on('ready', (data: any) => this.emit(data.subs[0], data))
+    this.on('ready', (data: any) => data.subs.forEach((id: string) => this.emit(id, data)))
   }
 
   private constructTransport = (attempt: ConnectionAttempt): Transport => {
@@ -494,8 +497,8 @@ export class Socket extends SDKEventEmitter {
   findSubscriptions = (stream: IStream): RecordedDDPSubscription[] =>
     this.ddpSubscriptions.findSubscriptions(stream)
 
-  resubscribeWhenRecorded = (streams: IStream[], timeoutMs?: number): Promise<boolean> =>
-    this.ddpSubscriptions.resubscribeWhenRecorded(streams, timeoutMs)
+  waitForStreamsReady = (streams: IStream[], timeoutMs?: number): Promise<boolean> =>
+    this.ddpSubscriptions.waitForStreamsReady(streams, timeoutMs)
 
   subscribeAll = () => this.ddpSubscriptions.subscribeAll()
 
