@@ -1,5 +1,5 @@
 import { Socket } from '../socket'
-import { createSocket, REOPEN_DELAY, socketOptions } from '../../../test/createSocket'
+import { createSocket, REOPEN_DELAY, socketOptions, TIMEOUT } from '../../../test/createSocket'
 import {
   CLOSED,
   CONNECTING,
@@ -8,6 +8,7 @@ import {
   fakeSockets,
   hasScheduledReopen,
   INTENTIONAL_CLOSE,
+  OPEN,
   openFakeConnection,
   useFakeClockAndSocketRegistry
 } from '../../../test/fakeTransport'
@@ -20,6 +21,7 @@ useFakeClockAndSocketRegistry()
 const CLOSE_DEADLINE = 2000
 
 const CLOSED_BEFORE_OPEN = '[ddp] connection closed before it opened'
+const TRANSPORT_FAILED = '[ddp] transport failed during the connection attempt'
 
 describe('Socket close', () => {
   let socket: Socket
@@ -414,6 +416,93 @@ describe('Socket close', () => {
 
       const rebuilt = await openFakeConnection(socket)
       expect(socket.connection).toBe(rebuilt)
+    })
+  })
+
+  describe('close after peer closes mid-handshake', () => {
+    it('settles close, clears attempt/reopen timers, and allows reconnect when peer closes during CONNECTING', async () => {
+      const connectingSocket = createSocket({ ...socketOptions, reopenAfterFailedOpen: true })
+      const opening = connectingSocket.open()
+      const rejected = expect(opening).rejects.toThrow(TRANSPORT_FAILED)
+      const connecting = fakeSockets[1]
+      expect(connecting.readyState).toBe(CONNECTING)
+
+      connecting.close(1006)
+      await rejected
+      expect(hasScheduledReopen(connectingSocket)).toBe(true)
+
+      await connectingSocket.close()
+
+      expect(connectionWork(connectingSocket)).toBe('idle')
+      expect(connectingSocket.connection).toBeUndefined()
+      expect([connecting.onopen, connecting.onmessage, connecting.onerror, connecting.onclose])
+        .toEqual([null, null, null, null])
+
+      await jest.advanceTimersByTimeAsync(TIMEOUT + REOPEN_DELAY)
+      expect(fakeSockets).toHaveLength(2)
+
+      const reconnected = await openFakeConnection(connectingSocket)
+      expect(connectingSocket.connection).toBe(reconnected)
+      expect(connectingSocket.connected).toBe(true)
+    })
+
+    it('clears forced-reopen recovery and allows reconnect when peer closes during reopenNow CONNECTING', async () => {
+      const reopening = socket.reopenNow()
+      const rejected = expect(reopening).rejects.toThrow(TRANSPORT_FAILED)
+      const replacement = fakeSockets[1]
+      expect(replacement.readyState).toBe(CONNECTING)
+
+      replacement.close(1006)
+      await rejected
+      expect(hasScheduledReopen(socket)).toBe(true)
+
+      await socket.close()
+
+      expect(connectionWork(socket)).toBe('idle')
+      expect(socket.connection).toBeUndefined()
+      expect([replacement.onopen, replacement.onmessage, replacement.onerror, replacement.onclose])
+        .toEqual([null, null, null, null])
+
+      await jest.advanceTimersByTimeAsync(TIMEOUT + REOPEN_DELAY)
+      expect(fakeSockets).toHaveLength(2)
+
+      const reconnected = await openFakeConnection(socket)
+      expect(socket.connection).toBe(reconnected)
+      expect(socket.connected).toBe(true)
+    })
+
+    it('settles close and allows reconnect when peer closes after onopen but before DDP connect ack', async () => {
+      const handshakeSocket = createSocket({ ...socketOptions, reopenAfterFailedOpen: true })
+      const opening = handshakeSocket.open()
+      const rejected = expect(opening).rejects.toThrow(TRANSPORT_FAILED)
+      const handshakeTransport = fakeSockets[1]
+
+      handshakeTransport.readyState = OPEN
+      handshakeTransport.onopen?.({})
+      await jest.advanceTimersByTimeAsync(0)
+      expect(handshakeTransport.sent).toHaveLength(1)
+
+      handshakeTransport.close(1006)
+      await rejected
+      expect(hasScheduledReopen(handshakeSocket)).toBe(true)
+
+      await handshakeSocket.close()
+
+      expect(connectionWork(handshakeSocket)).toBe('idle')
+      expect(handshakeSocket.connection).toBeUndefined()
+      expect([
+        handshakeTransport.onopen,
+        handshakeTransport.onmessage,
+        handshakeTransport.onerror,
+        handshakeTransport.onclose
+      ]).toEqual([null, null, null, null])
+
+      await jest.advanceTimersByTimeAsync(TIMEOUT + REOPEN_DELAY)
+      expect(fakeSockets).toHaveLength(2)
+
+      const reconnected = await openFakeConnection(handshakeSocket)
+      expect(handshakeSocket.connection).toBe(reconnected)
+      expect(handshakeSocket.connected).toBe(true)
     })
   })
 })
