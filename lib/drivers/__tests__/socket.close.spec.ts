@@ -174,6 +174,38 @@ describe('Socket close', () => {
         await closing
       })
 
+      it('rejects a login before it changes login state or writes anything', async () => {
+        const closing = socket.close()
+        const sentBefore = transport.sent.length
+
+        await expect(socket.login({ username: 'alice', password: 'secret' }))
+          .rejects.toThrow('[ddp] connection closed before the response arrived')
+        expect(socket.resume).toBeNull()
+        expect(transport.sent).toHaveLength(sentBefore)
+
+        await jest.advanceTimersByTimeAsync(CLOSE_DEADLINE)
+        await closing
+      })
+
+      it('returns undefined for a subscribe to an already-recorded stream without attaching a callback', async () => {
+        const subPromise = socket.subscribe('stream-room-messages', ['GENERAL'])
+        await jest.advanceTimersByTimeAsync(0)
+        const subFrame = JSON.parse(transport.sent[transport.sent.length - 1])
+        transport.receive({ msg: 'ready', subs: [subFrame.id] })
+        const existing = await subPromise
+
+        const closing = socket.close()
+        const lateCallback = jest.fn()
+
+        await expect(socket.subscribe('stream-room-messages', ['GENERAL'], lateCallback))
+          .resolves.toBeUndefined()
+        transport.receive({ msg: 'changed', collection: 'stream-room-messages', id: existing!.id })
+        expect(lateCallback).not.toHaveBeenCalled()
+
+        await jest.advanceTimersByTimeAsync(CLOSE_DEADLINE)
+        await closing
+      })
+
       it('rejects a logout before it clears the login or writes anything', async () => {
         const login = { id: 'user-id', token: 'resume-token', createCipher: { $date: 0 } }
         socket.resume = login

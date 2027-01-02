@@ -139,6 +139,7 @@ export class Socket extends SDKEventEmitter {
       getCloseGeneration: () => this.connectionWork.closesTaken,
       getTransport: () => this.connection,
       isOffline: () => this.connectionWork.offline,
+      isClosing: () => this.connectionWork.closing,
       deadlineMs: this.config.timeout
     })
     this.connectionWork = new Connection({
