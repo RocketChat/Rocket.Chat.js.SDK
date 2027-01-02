@@ -19,6 +19,7 @@ interface DDPSubscriptionsOptions {
   getCloseGeneration: () => number
   getTransport: () => unknown
   isOffline: () => boolean
+  isClosing?: () => boolean
   deadlineMs: number
 }
 
@@ -30,12 +31,13 @@ export class DDPSubscriptions {
   private getCloseGeneration: () => number
   private getTransport: () => unknown
   private isOffline: () => boolean
+  private isClosing: () => boolean
   private deadlineMs: number
   private subscriptionRequests: { [id: string]: Promise<void> } = {}
   private readyOn: { [id: string]: unknown } = {}
 
   constructor (
-    { getLogger, send, onEvent, getCloseGeneration, getTransport, isOffline, deadlineMs }: DDPSubscriptionsOptions
+    { getLogger, send, onEvent, getCloseGeneration, getTransport, isOffline, isClosing, deadlineMs }: DDPSubscriptionsOptions
   ) {
     this.getLogger = getLogger
     this.send = send
@@ -43,6 +45,7 @@ export class DDPSubscriptions {
     this.getCloseGeneration = getCloseGeneration
     this.getTransport = getTransport
     this.isOffline = isOffline
+    this.isClosing = isClosing || (() => false)
     this.deadlineMs = deadlineMs
     this.onEvent('ready', this.markReady)
   }
@@ -62,9 +65,11 @@ export class DDPSubscriptions {
   }
 
   subscribe = (name: string, params: any[], callback?: ISocketMessageCallback) => {
+    if (this.isClosing()) return Promise.resolve(undefined)
     this.getLogger().info(`[ddp] Subscribe to ${name}, param: ${JSON.stringify(params)}`)
     const id = subscriptionId(name, params)
     return this.queueSubscriptionRequest(id, () => {
+      if (this.isClosing()) return Promise.resolve(undefined)
       const shared = this.records[id]
       if (!shared) return this.sendSubscription({ id, name, params }, callback)
       if (callback) shared.onEvent(callback)
